@@ -22,7 +22,9 @@ mvn -B '-Dstudy.llm.mode=fake' package
 java -jar target/ai-study-assistant-0.1.0-SNAPSHOT.jar --study.llm.mode=fake
 ```
 
-另开终端重建内存索引（PowerShell）：
+打开 http://127.0.0.1:8080/ ，点击顶部“重建索引”。页面会显示导入文件数、片段数、跳过项与耗时；重建期间禁止重复提交，完成后可提问。首次启动、每次重启及修改资料后都需要重建。重建只读取本地资料，不调用模型；已经展示的回答保留其原有资料快照。
+
+也可另开终端重建内存索引（PowerShell）：
 
 ```powershell
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/documents/reindex

@@ -14,6 +14,9 @@ const candidateSources = document.querySelector('#candidate-sources');
 const otherSources = document.querySelector('#other-sources');
 const answerSection = document.querySelector('#answer-section');
 let loading = false;
+let reindexing = false;
+const reindexButton = document.querySelector('#reindex');
+const reindexStatus = document.querySelector('#reindex-status');
 
 // 左侧只切换当前工作视图，输入和本次结果保留；不创建多轮会话。
 function switchView(view) {
@@ -165,7 +168,7 @@ function fail(label, detail) {
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  if (loading) return;
+  if (loading || reindexing) return;
   const text = question.value.trim();
   formError.hidden = true;
   question.removeAttribute('aria-invalid');
@@ -181,6 +184,7 @@ form.addEventListener('submit', async event => {
   answerSection.hidden = false;
   loading = true;
   submit.disabled = true;
+  reindexButton.disabled = true;
   submit.textContent = '正在提问…';
   answerSection.setAttribute('aria-busy', 'true');
   clearResult();
@@ -242,6 +246,7 @@ form.addEventListener('submit', async event => {
     clearTimeout(timeout);
     loading = false;
     submit.disabled = false;
+    reindexButton.disabled = false;
     submit.textContent = '提问 ↑';
     answerSection.setAttribute('aria-busy', 'false');
   }
@@ -261,4 +266,44 @@ document.querySelectorAll('.examples button').forEach(button => {
     formError.hidden = true;
     question.focus();
   });
+});
+
+// 重建仅更新内存资料，不调用模型；保留当前输入及已返回的回答。
+reindexButton.addEventListener('click', async () => {
+  if (reindexing || loading) return;
+  reindexing = true;
+  reindexButton.disabled = true;
+  submit.disabled = true;
+  reindexButton.textContent = '正在重建…';
+  reindexStatus.hidden = false;
+  reindexStatus.dataset.kind = 'loading';
+  reindexStatus.textContent = '正在读取资料并重建索引，请稍候…';
+  try {
+    const response = await fetch('/documents/reindex', {
+      method: 'POST', headers: { 'Accept': 'application/json' }
+    });
+    let data;
+    try { data = await response.json(); } catch { /* 非 JSON 响应统一提示重建结果未知。 */ }
+    if (!response.ok) {
+      const detail = typeof data?.message === 'string' ? data.message : '请检查资料配置和服务日志后重试。';
+      throw new Error(`HTTP ${response.status} · ${detail}`);
+    }
+    const counts = ['chunkCount', 'importedFileCount', 'skippedFileCount', 'elapsedMillis'];
+    if (!data || !counts.every(key => Number.isSafeInteger(data[key]) && data[key] >= 0)) {
+      throw new Error('服务返回的重建报告格式异常，结果未能确认，请检查服务后重试。');
+    }
+    reindexStatus.dataset.kind = 'success';
+    reindexStatus.textContent = `重建完成：导入 ${data.importedFileCount} 个文件，生成 ${data.chunkCount} 个片段，跳过 ${data.skippedFileCount} 项，用时 ${data.elapsedMillis} ms。`
+      + (data.chunkCount === 0 ? '当前没有可检索片段，请检查资料目录与允许清单。' : '可以继续提问；已有回答仍对应重建前的资料。');
+  } catch (error) {
+    reindexStatus.dataset.kind = 'error';
+    reindexStatus.textContent = error instanceof TypeError
+      ? '连接中断，无法确认重建结果。请检查服务是否运行，确认后再重试。'
+      : `重建未能确认完成：${error.message}`;
+  } finally {
+    reindexing = false;
+    reindexButton.disabled = false;
+    submit.disabled = false;
+    reindexButton.textContent = '重建索引';
+  }
 });
